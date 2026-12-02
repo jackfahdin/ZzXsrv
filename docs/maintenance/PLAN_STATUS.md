@@ -16,7 +16,7 @@ R4 整合：[字体依赖升级](../validation/2026-09-14-font-dependencies.md)�
 
 前组整合：[R5 原生 XML 依赖](../validation/2026-09-15-libxml2-native.md)已于 2026-09-15 取得“R5 正常 ，合入吧”的反馈并快进合入 master；libxml2 2.15.4 与 libiconv 1.19 从源码构建，保留 gzip/HTTP 配置读取。合入前后各 393 项测试通过、0 跳过，5132 个运行文件不变；实际反馈边界见报告，运行目录及工作区保留，未 push。
 
-本文件为当前任务状态入口。源码按产品源码、第三方组件和公共头文件分层，目录边界与旧路径对应见[源码目录设计](../designs/2026-09-10-source-layout.md)和[路径映射](../history/2026-09-10-source-path-mapping.json)；前次中文 README、脚本和文档整理见[目录迁移报告](../validation/2026-09-10-readme-layout.md)。构建入口仍为 `scripts/build/buildall.ps1`。`origin` 为 `git@github.com:jackfahdin/ZzXsrv.git`，各项历史验证仍以对应报告中的源码、时间和范围为准。
+本文件为当前任务状态入口。**新接手的 AI / 维护者请先读[交接文档](HANDOFF.md)**（构建/测试/CI 命令、开发节奏、遗留项一览）。源码按产品源码、第三方组件和公共头文件分层，目录边界与旧路径对应见[源码目录设计](../designs/2026-09-10-source-layout.md)和[路径映射](../history/2026-09-10-source-path-mapping.json)；前次中文 README、脚本和文档整理见[目录迁移报告](../validation/2026-09-10-readme-layout.md)。构建入口仍为 `scripts/build/buildall.ps1`。`origin` 为 `git@github.com:jackfahdin/ZzXsrv.git`，各项历史验证仍以对应报告中的源码、时间和范围为准。
 
 前组整合：[R6 Expat 2.8.4](../validation/2026-09-15-expat.md)，构建源码 `73e74d4bd`。源码、Windows 静态库及 Mesa 配置回归通过，完整构建经恢复后完成；合入前后各 404 项测试通过、0 跳过，独立运行检查 PASS，5134 个运行文件不变。2026-09-15 取得“R6 正常，合入”的反馈后快进合入 master，运行目录与工作区保留，未 push。
 
