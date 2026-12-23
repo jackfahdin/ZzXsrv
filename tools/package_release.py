@@ -5,9 +5,9 @@ Produces, under the output directory (full edition):
   zzxsrv-<version>-x64-setup.exe     - Inno Setup installer (per-user by
                                        default, optional all-users via dialog)
 
-The slim edition (--edition slim) ships the same server without the software
-GL stack, the SSH launcher dependency, the XLaunch wizard and the demo
-clients; artifact names gain a "-slim" infix.
+The slim edition (--edition slim) retains the server, xkbcomp and software
+GL, omitting standalone clients and optional 75/100 dpi bitmap fonts.
+Artifact names gain a "-slim" infix.
 
 Usage:
   python tools/package_release.py --dist-dir dist/x64/Release \
@@ -25,6 +25,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -34,28 +35,10 @@ EDITIONS = ("full", "slim")
 VERSION_RC = ROOT / "src" / "xorg-server" / "hw" / "xwin" / "XWin.rc"
 VERSION_RE = re.compile(r"\d+\.\d+\.\d+(\.\d+)?")
 
-# Files dropped from the slim edition, relative to the dist root. Every entry
-# was verified against the dist tree: libxml2.dll/libiconv.dll are only
-# imported by xlaunch.exe and xclock.exe (both removed here), so no kept
-# binary loses a dependency. Fonts are always kept.
-SLIM_EXCLUDES = {
-    # Mesa software rendering chain (swrast / texture compression helpers).
-    "swrast_dri.dll": "Mesa software rasterizer",
-    "swrastwgl_dri.dll": "Mesa software rasterizer (WGL variant)",
-    "dxtn.dll": "Mesa S3TC texture compression helper",
-    # External SSH client used only for X11 forwarding launches.
-    "plink.exe": "SSH forwarding helper (external dependency)",
-    # XLaunch wizard and its exclusive XML stack.
-    "xlaunch.exe": "XLaunch wizard",
-    "libxml2.dll": "XML parser used only by xlaunch/xclock",
-    "libiconv.dll": "charset converter used only via libxml2",
-    # Demo clients and their app-defaults resource files.
-    "xclock.exe": "demo client",
-    "xcalc.exe": "demo client",
-    "XClock": "xclock app-defaults",
-    "XClock-color": "xclock app-defaults",
-    "XCalc": "xcalc app-defaults",
-    "XCalc-color": "xcalc app-defaults",
+SLIM_EXECUTABLES = {"vcxsrv.exe", "xkbcomp.exe"}
+SLIM_REQUIRED = SLIM_EXECUTABLES | {
+    "libX11.dll", "swrast_dri.dll", "swrastwgl_dri.dll", "dxtn.dll",
+    "xkbdata/rules/base", "fonts/misc/fonts.dir",
 }
 
 
@@ -101,32 +84,32 @@ def resolve_inno(explicit: str | None) -> Path | None:
     return fallback if fallback.is_file() else None
 
 
-def slim_exclusions(dist_dir: Path) -> tuple[set[str], list[str]]:
-    """Return (excluded relative paths, warnings for missing targets).
+def stage_slim(dist_dir: Path, destination: Path) -> None:
+    """Use one filtered tree for the ZIP and Inno, without touching the full build."""
+    def ignore(directory, names):
+        parent = Path(directory).relative_to(dist_dir).as_posix().lower()
+        skip = set()
+        for name in names:
+            lower = name.lower()
+            if parent == "fonts" and lower in {"75dpi", "100dpi"}:
+                skip.add(name)
+            elif parent == "." and lower in {"x0.hosts", ".xdefaults"}:
+                skip.add(name)
+            elif lower.endswith(".exe") and (parent != "." or lower not in SLIM_EXECUTABLES):
+                skip.add(name)
+        return skip
 
-    A missing exclusion target means upstream renamed or dropped a file and
-    this list silently stopped matching; warn loudly instead of skipping.
-    """
-    excluded: set[str] = set()
-    warnings: list[str] = []
-    for rel, reason in SLIM_EXCLUDES.items():
-        if (dist_dir / rel).is_file():
-            excluded.add(rel)
-        else:
-            warnings.append(f"warning: slim exclusion target missing: {rel} ({reason})")
-    return excluded, warnings
+    shutil.copytree(dist_dir, destination, ignore=ignore)
+    shutil.copy2(ROOT / "COPYING", destination / "COPYING")
 
 
-def make_zip(dist_dir: Path, zip_path: Path, exclude: set[str] | None = None) -> int:
+def make_zip(dist_dir: Path, zip_path: Path) -> int:
     count = 0
     arc_root = zip_path.stem
-    exclude = exclude or set()
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         for path in sorted(dist_dir.rglob("*")):
             if path.is_file():
                 rel = path.relative_to(dist_dir).as_posix()
-                if rel in exclude:
-                    continue
                 zf.write(path, f"{arc_root}/{rel}")
                 count += 1
     return count
@@ -137,7 +120,7 @@ def artifact_stem(version: str, edition: str) -> str:
     return f"zzxsrv-{version}-x64{infix}"
 
 
-def build_installer(args, iss: Path, inno: Path, excludes: set[str]) -> Path:
+def build_installer(args, iss: Path, inno: Path, dist_dir: Path) -> Path:
     out_name = f"{artifact_stem(args.version, args.edition)}-setup"
     # ISCC resolves relative Source paths against the .iss location, not the
     # caller's CWD, so dist/output must be absolute. ISCC also misparses
@@ -146,16 +129,12 @@ def build_installer(args, iss: Path, inno: Path, excludes: set[str]) -> Path:
     cmd = [
         str(inno),
         f"/DZxVersion={args.version}",
-        f"/DZxDistDir={os.path.normpath(os.path.abspath(args.dist_dir))}",
+        f"/DZxDistDir={os.path.normpath(os.path.abspath(dist_dir))}",
         f"/DZxOutDir={os.path.normpath(os.path.abspath(args.output_dir))}",
         f"/DZxLicenseFile={ROOT / 'COPYING'}",
         f"/DZxOutName={out_name}",
         f"/DZxEdition={args.edition}",
     ]
-    if excludes:
-        # Same source list as the zip filter, handed to Inno's Excludes so the
-        # installer mirrors the slim file set.
-        cmd.append("/DZxExcludes=" + ",".join(sorted(excludes)))
     cmd.append(str(iss))
     subprocess.run(cmd, check=True)
     return Path(args.output_dir) / f"{out_name}.exe"
@@ -191,17 +170,24 @@ def main() -> int:
         print(f"error: {dist_dir} is not a portable runtime (vcxsrv.exe missing)", file=sys.stderr)
         return 1
 
-    excludes: set[str] = set()
     if args.edition == "slim":
-        excludes, warnings = slim_exclusions(dist_dir)
-        for warning in warnings:
-            print(warning, file=sys.stderr)
+        missing = sorted(rel for rel in SLIM_REQUIRED if not (dist_dir / rel).is_file())
+        if missing:
+            print(f"error: missing slim runtime files: {', '.join(missing)}", file=sys.stderr)
+            return 1
+        with tempfile.TemporaryDirectory(prefix="zzxsrv-") as tmp:
+            slim_dir = Path(tmp) / "slim"
+            stage_slim(dist_dir, slim_dir)
+            return package(args, slim_dir)
+    return package(args, dist_dir)
 
+
+def package(args, dist_dir: Path) -> int:
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     zip_path = out_dir / f"{artifact_stem(args.version, args.edition)}-portable.zip"
-    count = make_zip(dist_dir, zip_path, excludes)
+    count = make_zip(dist_dir, zip_path)
     print(f"portable zip: {zip_path} ({count} files, {zip_path.stat().st_size} bytes)")
 
     if not args.zip_only:
@@ -210,7 +196,7 @@ def main() -> int:
             print("error: Inno Setup compiler (ISCC.exe) not found; pass --inno, set "
                   "INNO_SETUP_ISCC, or add it to PATH", file=sys.stderr)
             return 1
-        setup = build_installer(args, ROOT / "installer" / "zzxsrv-64.iss", inno, excludes)
+        setup = build_installer(args, ROOT / "installer" / "zzxsrv-64.iss", inno, dist_dir)
         print(f"installer: {setup} ({setup.stat().st_size} bytes)")
 
     return 0

@@ -31,6 +31,16 @@ ZzXsrv 是运行于 Windows 的 X Server，让 X11 图形程序在 Windows 桌�
 
 当前主要验证目标为 **Windows x64 Release**。Debug、Win32、安装包及完整应用场景尚未全面验证；具体进展与适用范围见[计划与功能状态](docs/maintenance/PLAN_STATUS.md)、[兼容性记录](docs/maintenance/COMPATIBILITY.md)和[验证报告](docs/validation/README.md)。
 
+## 版本选择
+
+完整版和精简版（Slim）都提供便携 ZIP 和安装程序。需要 XLaunch 启动向导、独立的 X11 工具或依赖 75/100 dpi 位图字体的旧应用时，请选完整版。
+
+Slim 适合由 ZzClawTerm 等 SSH 客户端管理 X Server。它只保留 `vcxsrv.exe` 和 `xkbcomp.exe` 两个程序，包含 Mesa 软件渲染、运行库、键盘布局、基础字体和许可文件，省去 `fonts/75dpi`、`fonts/100dpi`、`X0.hosts` 和 `.Xdefaults`。手动启动时，在解压目录中执行：
+
+```powershell
+.\vcxsrv.exe -multiwindow -clipboard
+```
+
 ## 启动运行
 
 构建完成后，在仓库根目录的 PowerShell 中启动向导：
@@ -59,6 +69,14 @@ ZzXsrv 是运行于 Windows 的 X Server，让 X11 图形程序在 Windows 桌�
 ```
 
 工具路径、构建阶段、依赖来源限制与验证方法见 [Windows 原生构建指南](docs/build/WINDOWS.md)。
+
+从现有运行目录生成 `dist\release\zzxsrv-<版本>-x64-slim-portable.zip`：
+
+```powershell
+python tools/package_release.py --dist-dir dist/x64/Release --edition slim --zip-only
+```
+
+已安装 Inno Setup 时，去掉 `--zip-only` 即可用同一份文件生成 Slim 安装程序。省略 `--edition slim` 则打包完整版。
 
 ## 文档导航
 

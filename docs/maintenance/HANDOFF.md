@@ -119,9 +119,9 @@ python tools/package_release.py --dist-dir <dist> [--edition slim] [--zip-only] 
 
 ## 8. 维护者的后续方向
 
-- 把 X 服务器**嵌入 SSH 客户端**（MobaXterm 式集成）——slim 版（43.6MB zip / 39.5MB
-  setup）就是为此准备的，裁剪清单见 `docs/validation/2026-09-17-r15-ci-slim.md`；
-  嵌入集成部分维护者自己实现。
+- 嵌入 SSH 客户端时使用 Slim 便携包。当前配方保留 Mesa，移除两套可选位图字体和
+  独立客户端，详见 [版本选择](../../README.md#版本选择) 和 `tools/package_release.py`。
+  R15 验证记录仅适用于旧配方。
 - 继续用 GitHub CI 发包，发布节奏维护者自定。
 
 ## 9. 接手后建议的前三件事

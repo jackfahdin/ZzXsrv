@@ -1,7 +1,7 @@
 ; ZzXsrv x64 installer (Inno Setup 7)
 ; Build via tools/package_release.py, which passes:
 ;   /DZxVersion=... /DZxDistDir=... /DZxOutDir=... [/DZxOutName=...]
-;   [/DZxEdition=full|slim] [/DZxExcludes=comma,separated,names]
+;   [/DZxEdition=full|slim]
 
 #ifndef ZxVersion
   #define ZxVersion "2026.9.17"
@@ -20,10 +20,6 @@
 #endif
 #ifndef ZxEdition
   #define ZxEdition "full"
-#endif
-; Comma-separated wildcard list for Inno's Excludes (slim edition file set).
-#ifndef ZxExcludes
-  #define ZxExcludes ""
 #endif
 
 [Setup]
@@ -53,11 +49,7 @@ UninstallDisplayIcon={app}\vcxsrv.exe
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
-#if ZxExcludes == ""
 Source: "{#ZxDistDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-#else
-Source: "{#ZxDistDir}\*"; DestDir: "{app}"; Excludes: "{#ZxExcludes}"; Flags: ignoreversion recursesubdirs createallsubdirs
-#endif
 
 [Icons]
 #if ZxEdition != "slim"

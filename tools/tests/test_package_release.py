@@ -26,9 +26,22 @@ class ReleasePackageTests(unittest.TestCase):
         self.out = self.root / "out"
         self.out.mkdir()
 
-    def populate_slim_targets(self):
-        for rel in self.module.SLIM_EXCLUDES:
-            (self.dist / rel).write_bytes(b"excluded")
+    def populate_runtime(self):
+        for rel in (
+            "xkbcomp.exe", "swrast_dri.dll", "swrastwgl_dri.dll", "dxtn.dll",
+            "libxml2.dll", "libiconv.dll", "xkbdata/rules/base", "fonts/TTF/example.ttf",
+            "licenses/xkbcomp/COPYING", "fonts/75dpi/a.pcf", "fonts/100dpi/b.pcf",
+            "X0.hosts", ".Xdefaults", "xlaunch.exe", "xauth.exe", "tools/Extra.EXE",
+        ):
+            path = self.dist / rel
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_bytes(rel.encode())
+
+    def run_release(self, edition, *options):
+        argv = ["package_release.py", "--dist-dir", str(self.dist), "--version", "1.0.0",
+                "--edition", edition, "--output-dir", str(self.out), *options]
+        with mock.patch("sys.argv", argv):
+            return self.module.main()
 
     def zip_names(self, zip_path):
         with zipfile.ZipFile(zip_path) as zf:
@@ -53,46 +66,56 @@ class ReleasePackageTests(unittest.TestCase):
         with unittest.mock.patch("sys.argv", argv):
             self.assertEqual(self.module.main(), 1)
 
-    def test_slim_zip_drops_exclusion_list(self):
-        self.populate_slim_targets()
-        excludes, warnings = self.module.slim_exclusions(self.dist)
-        self.assertEqual(warnings, [])
-        self.assertEqual(set(self.module.SLIM_EXCLUDES), excludes)
+    def test_slim_keeps_rendering_keyboard_and_licenses_without_changing_full(self):
+        self.populate_runtime()
+        self.assertEqual(self.run_release("slim", "--zip-only"), 0)
+        slim = self.out / "zzxsrv-1.0.0-x64-slim-portable.zip"
+        expected = {
+            "vcxsrv.exe", "xkbcomp.exe", "libX11.dll", "swrast_dri.dll",
+            "swrastwgl_dri.dll", "dxtn.dll", "libxml2.dll", "libiconv.dll",
+            "xkbdata/rules/base", "fonts/misc/fonts.dir", "fonts/TTF/example.ttf",
+            "licenses/xkbcomp/COPYING", "COPYING",
+        }
+        self.assertEqual(set(self.zip_names(slim)), {f"{slim.stem}/{n}" for n in expected})
+
+        self.assertEqual(self.run_release("full", "--zip-only"), 0)
+        full = self.out / "zzxsrv-1.0.0-x64-portable.zip"
+        expected.remove("COPYING")
+        expected.update({"fonts/75dpi/a.pcf", "fonts/100dpi/b.pcf", "X0.hosts",
+                         ".Xdefaults", "xlaunch.exe", "xauth.exe", "tools/Extra.EXE"})
+        self.assertEqual(set(self.zip_names(full)), {f"{full.stem}/{n}" for n in expected})
+
+    def test_slim_rejects_missing_runtime_before_writing_zip(self):
+        self.populate_runtime()
+        for name in ("xkbcomp.exe", "swrast_dri.dll", "xkbdata/rules/base", "fonts/misc/fonts.dir"):
+            with self.subTest(name=name):
+                path = self.dist / name
+                path.unlink()
+                self.assertEqual(self.run_release("slim", "--zip-only"), 1)
+                self.assertFalse(list(self.out.iterdir()))
+                path.touch()
+
+    def test_slim_installer_receives_the_same_files_as_zip(self):
+        self.populate_runtime()
+        inno = self.root / "ISCC.exe"
+        inno.touch()
         zip_path = self.out / "zzxsrv-1.0.0-x64-slim-portable.zip"
-        count = self.module.make_zip(self.dist, zip_path, excludes)
-        self.assertEqual(count, 3)
-        names = self.zip_names(zip_path)
-        for rel in self.module.SLIM_EXCLUDES:
-            self.assertNotIn(f"zzxsrv-1.0.0-x64-slim-portable/{rel}", names)
-        # Fonts and the server itself survive the slim filter.
-        self.assertIn("zzxsrv-1.0.0-x64-slim-portable/fonts/misc/fonts.dir", names)
-        self.assertIn("zzxsrv-1.0.0-x64-slim-portable/vcxsrv.exe", names)
 
-    def test_full_zip_is_unaffected_by_slim_list(self):
-        self.populate_slim_targets()
-        zip_path = self.out / "zzxsrv-1.0.0-x64-portable.zip"
-        count = self.module.make_zip(self.dist, zip_path)
-        self.assertEqual(count, 3 + len(self.module.SLIM_EXCLUDES))
-        names = self.zip_names(zip_path)
-        for rel in self.module.SLIM_EXCLUDES:
-            self.assertIn(f"zzxsrv-1.0.0-x64-portable/{rel}", names)
+        def compile_installer(cmd, check):
+            self.assertIn("/DZxEdition=slim", cmd)
+            self.assertIn("/DZxOutName=zzxsrv-1.0.0-x64-slim-setup", cmd)
+            source = Path(next(arg.split("=", 1)[1] for arg in cmd if arg.startswith("/DZxDistDir=")))
+            with zipfile.ZipFile(zip_path) as archive:
+                self.assertEqual(
+                    {name: archive.read(name) for name in archive.namelist()},
+                    {f"{zip_path.stem}/{p.relative_to(source).as_posix()}": p.read_bytes()
+                     for p in source.rglob("*") if p.is_file()},
+                )
+            (self.out / "zzxsrv-1.0.0-x64-slim-setup.exe").touch()
 
-    def test_missing_exclusion_target_warns(self):
-        # Only some targets exist: the rest must produce warnings, not silence.
-        (self.dist / "plink.exe").write_bytes(b"ssh")
-        excludes, warnings = self.module.slim_exclusions(self.dist)
-        self.assertEqual(excludes, {"plink.exe"})
-        self.assertEqual(len(warnings), len(self.module.SLIM_EXCLUDES) - 1)
-        self.assertTrue(all(w.startswith("warning:") for w in warnings))
-        self.assertTrue(any("xlaunch.exe" in w for w in warnings))
-
-    def test_slim_cli_uses_slim_artifact_names(self):
-        self.populate_slim_targets()
-        argv = ["package_release.py", "--dist-dir", str(self.dist), "--version", "1.0.0",
-                "--edition", "slim", "--output-dir", str(self.out), "--zip-only"]
-        with unittest.mock.patch("sys.argv", argv):
-            self.assertEqual(self.module.main(), 0)
-        self.assertTrue((self.out / "zzxsrv-1.0.0-x64-slim-portable.zip").is_file())
+        with mock.patch.object(self.module.subprocess, "run", side_effect=compile_installer) as run:
+            self.assertEqual(self.run_release("slim", "--inno", str(inno)), 0)
+            run.assert_called_once()
 
     def test_artifact_stem(self):
         self.assertEqual(self.module.artifact_stem("1.0.0", "full"), "zzxsrv-1.0.0-x64")
@@ -189,7 +212,7 @@ class ReleasePackageTests(unittest.TestCase):
         with mock.patch.object(self.module.subprocess, "run",
                                side_effect=lambda cmd, check: captured.setdefault("cmd", cmd)):
             self.module.build_installer(args, Path("installer") / "zzxsrv-64.iss",
-                                        Path("ISCC.exe"), set())
+                                        Path("ISCC.exe"), Path(args.dist_dir))
         defines = captured["cmd"][1:-1]
         dist_define = next(d for d in defines if d.startswith("/DZxDistDir="))
         out_define = next(d for d in defines if d.startswith("/DZxOutDir="))
