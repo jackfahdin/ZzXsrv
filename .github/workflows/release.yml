@@ -167,6 +167,6 @@ jobs:
           set -euo pipefail
           gh release create "${GITHUB_REF_NAME}" \
             --repo "${GITHUB_REPOSITORY}" \
-            --title "ZzXsrv ${{ needs.preflight.outputs.version }}" \
+            --title "${GITHUB_REF_NAME}" \
             --notes-file release-notes.md \
             dist/release/*

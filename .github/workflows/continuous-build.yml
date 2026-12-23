@@ -159,11 +159,11 @@ jobs:
           } > release-notes.md
           if ! gh release view continuous-build >/dev/null 2>&1; then
             gh release create continuous-build --prerelease \
-              --title "Continuous build ${VERSION}" --notes-file release-notes.md
+              --title "continuous-build" --notes-file release-notes.md
           fi
           gh release upload continuous-build dist/release/* --clobber
           gh release edit continuous-build --prerelease \
-            --title "Continuous build ${VERSION}" \
+            --title "continuous-build" \
             --notes-file release-notes.md
           # Move the snapshot tag so the next scheduled run can detect changes.
           git tag --force continuous-build "$SHA"
